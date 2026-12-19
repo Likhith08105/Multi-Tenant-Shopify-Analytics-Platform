@@ -230,16 +230,16 @@ exports.getProductAnalytics = async (req, res) => {
       where: baseWhere,
       attributes: [
         'productId',
-        [sequelize.fn('SUM', sequelize.col('quantity')), 'totalQuantity'],
-        [sequelize.fn('SUM', sequelize.literal('quantity * price')), 'totalRevenue']
+        [sequelize.fn('SUM', sequelize.col('OrderItem.quantity')), 'totalQuantity'],
+        [sequelize.fn('SUM', sequelize.literal('`OrderItem`.`quantity` * `OrderItem`.`price`')), 'totalRevenue']
       ],
       include: [{
         model: Product,
         as: 'product',
         attributes: ['title', 'vendor', 'productType']
       }],
-      group: ['productId', 'product.id'],
-      order: [[sequelize.fn('SUM', sequelize.col('quantity')), 'DESC']],
+      group: ['OrderItem.productId', 'product.id'],
+      order: [[sequelize.fn('SUM', sequelize.col('OrderItem.quantity')), 'DESC']],
       limit: parseInt(limit),
       raw: true,
       nest: true

@@ -1,19 +1,15 @@
 import React from 'react';
 
-const LoadingSpinner = ({ size = 'medium', className = '' }) => {
-  const sizeClasses = {
-    small: 'w-4 h-4',
-    medium: 'w-8 h-8',
-    large: 'w-12 h-12'
-  };
+const sizeClasses = { small: 'w-4 h-4 border-2', medium: 'w-8 h-8 border-[3px]', large: 'w-10 h-10 border-[3px]' };
 
-  return (
-    <div className={`flex justify-center items-center ${className}`}>
-      <div
-        className={`${sizeClasses[size]} border-4 border-gray-200 border-t-blue-600 rounded-full animate-spin`}
-      ></div>
-    </div>
-  );
-};
+const LoadingSpinner = ({ size = 'medium', className = '', light = false }) => (
+  <div className={`flex justify-center items-center ${className}`} role="status" aria-label="Loading">
+    <div
+      className={`${sizeClasses[size]} rounded-full animate-spin ${
+        light ? 'border-white/30 border-t-white' : 'border-slate-200 border-t-primary-600'
+      }`}
+    />
+  </div>
+);
 
 export default LoadingSpinner;

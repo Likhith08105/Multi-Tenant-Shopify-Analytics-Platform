@@ -1,8 +1,55 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, Fragment } from 'react';
+import { Dialog, Transition, Disclosure } from '@headlessui/react';
+import {
+  PlusIcon, PencilSquareIcon, TrashIcon, BuildingStorefrontIcon, ExclamationTriangleIcon,
+  ChevronRightIcon, KeyIcon, XMarkIcon,
+} from '@heroicons/react/24/outline';
 import { useAuth } from '../context/AuthContext';
 import { storeAPI } from '../services/api';
 import { toast } from 'react-toastify';
-import LoadingSpinner from '../components/LoadingSpinner';
+import { formatDistanceToNow, format } from 'date-fns';
+
+const emptyForm = { storeName: '', shopifyDomain: '', accessToken: '', status: 'active' };
+
+const StatusBadge = ({ status }) => {
+  const active = status === 'active';
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${active ? 'bg-emerald-50 text-emerald-700 ring-emerald-200' : 'bg-slate-100 text-slate-600 ring-slate-200'}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${active ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+      {active ? 'Active' : 'Inactive'}
+    </span>
+  );
+};
+
+const lastSync = (s) => (s ? formatDistanceToNow(new Date(s), { addSuffix: true }) : 'Never');
+
+const ModalShell = ({ open, onClose, title, description, children }) => (
+  <Transition.Root show={open} as={Fragment}>
+    <Dialog as="div" className="relative z-40" onClose={onClose}>
+      <Transition.Child as={Fragment} enter="duration-200 ease-out" enterFrom="opacity-0" enterTo="opacity-100" leave="duration-150 ease-in" leaveFrom="opacity-100" leaveTo="opacity-0">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm" />
+      </Transition.Child>
+      <div className="fixed inset-0 overflow-y-auto">
+        <div className="flex min-h-full items-end justify-center p-4 sm:items-center">
+          <Transition.Child as={Fragment} enter="duration-200 ease-out" enterFrom="opacity-0 translate-y-4 sm:scale-95" enterTo="opacity-100 translate-y-0 sm:scale-100" leave="duration-150 ease-in" leaveFrom="opacity-100" leaveTo="opacity-0 sm:scale-95">
+            <Dialog.Panel className="relative w-full max-w-lg transform rounded-2xl bg-white shadow-pop transition-all">
+              <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
+                <div>
+                  <Dialog.Title className="text-base font-semibold text-slate-900">{title}</Dialog.Title>
+                  {description && <Dialog.Description className="mt-0.5 text-sm text-slate-500">{description}</Dialog.Description>}
+                </div>
+                <button onClick={onClose} className="-mr-1 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="Close">
+                  <XMarkIcon className="h-5 w-5" />
+                </button>
+              </div>
+              {children}
+            </Dialog.Panel>
+          </Transition.Child>
+        </div>
+      </div>
+    </Dialog>
+  </Transition.Root>
+);
 
 const Profile = () => {
   const { user } = useAuth();
@@ -11,75 +58,45 @@ const Profile = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStoreId, setEditingStoreId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [formData, setFormData] = useState({
-    storeName: '',
-    shopifyDomain: '',
-    accessToken: '',
-    status: 'active'
-  });
+  const [formData, setFormData] = useState(emptyForm);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const fetchStores = async () => {
+  const fetchStores = useCallback(async () => {
     setLoading(true);
     try {
       const response = await storeAPI.getStores();
       setStores(response.data.stores || []);
     } catch (error) {
-      toast.error('Failed to load stores');
+      toast.error(error.response?.status === 429 ? 'Too many requests. Please wait a moment and refresh.' : 'Failed to load stores', { toastId: 'stores-load-error' });
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchStores();
   }, []);
 
-  const openAddModal = () => {
-    setEditingStoreId(null);
-    setFormData({
-      storeName: '',
-      shopifyDomain: '',
-      accessToken: '',
-      status: 'active'
-    });
-    setIsModalOpen(true);
-  };
+  useEffect(() => { fetchStores(); }, [fetchStores]);
 
+  const openAddModal = () => { setEditingStoreId(null); setFormData(emptyForm); setIsModalOpen(true); };
   const openEditModal = (store) => {
     setEditingStoreId(store.id);
     setFormData({
       storeName: store.storeName || '',
       shopifyDomain: store.shopifyDomain || '',
-      accessToken: '', // Never populate access token when editing
-      status: store.status || 'active'
+      accessToken: '', // never populate token when editing
+      status: store.status || 'active',
     });
     setIsModalOpen(true);
   };
+  const closeModal = () => { if (!submitting) setIsModalOpen(false); };
 
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setEditingStoreId(null);
-  };
-
-  const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
-  };
+  const handleChange = (e) => setFormData((f) => ({ ...f, [e.target.name]: e.target.value }));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitting(true);
-
     try {
       const payload = { ...formData };
-      
-      // Don't send empty access token on update
-      if (editingStoreId && !payload.accessToken) {
-        delete payload.accessToken;
-      }
-
+      if (editingStoreId && !payload.accessToken) delete payload.accessToken;
       if (editingStoreId) {
         await storeAPI.updateStore(editingStoreId, payload);
         toast.success('Store updated successfully');
@@ -87,8 +104,8 @@ const Profile = () => {
         await storeAPI.createStore(payload);
         toast.success('Store added successfully');
       }
-      
-      closeModal();
+      setIsModalOpen(false);
+      setEditingStoreId(null);
       fetchStores();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Operation failed');
@@ -97,216 +114,232 @@ const Profile = () => {
     }
   };
 
-  const handleDelete = async (storeId) => {
-    if (!window.confirm('Are you sure you want to delete this store?')) return;
-    
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await storeAPI.deleteStore(storeId);
+      await storeAPI.deleteStore(deleteTarget.id);
       toast.success('Store deleted successfully');
+      setDeleteTarget(null);
       fetchStores();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to delete store');
+    } finally {
+      setDeleting(false);
     }
   };
 
-  if (loading && stores.length === 0) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <LoadingSpinner size="large" />
-      </div>
-    );
-  }
+  const activeCount = stores.filter((s) => s.status === 'active').length;
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        
-        {/* Account Info Section */}
-        <div className="bg-white shadow rounded-lg mb-8">
-          <div className="px-6 py-4 border-b border-gray-200">
-            <h1 className="text-2xl font-bold text-gray-900">Profile Settings</h1>
-            <p className="text-gray-600">Account details</p>
+    <div className="space-y-6 animate-fade-up">
+      {/* Tenant summary */}
+      <section className="card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-700 text-lg font-semibold uppercase text-white shadow-sm">
+            {(user?.email || '?').slice(0, 2)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900">Tenant account</h2>
+            <p className="truncate text-sm text-slate-500">{user?.email}</p>
           </div>
-          <div className="px-6 py-4 space-y-6">
+          <dl className="grid w-full grid-cols-3 gap-4 border-t border-slate-100 pt-4 sm:w-auto sm:border-0 sm:pt-0">
+            {[
+              ['Stores', stores.length],
+              ['Active', activeCount],
+              ['Member since', user?.createdAt ? format(new Date(user.createdAt), 'MMM yyyy') : '—'],
+            ].map(([k, v]) => (
+              <div key={k} className="sm:text-right">
+                <dt className="text-xs text-slate-500">{k}</dt>
+                <dd className="text-lg font-semibold text-slate-900 tabular-nums">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="mt-5 grid gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+          <div>
+            <label htmlFor="acct-email" className="label">Email</label>
+            <input id="acct-email" type="email" value={user?.email || ''} disabled className="input" />
+            <p className="mt-1.5 text-xs text-slate-500">Email cannot be changed.</p>
+          </div>
+          {user?.shopifyStoreName && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Email
-              </label>
-              <input
-                type="email"
-                value={user?.email || ''}
-                disabled
-                className="w-full max-w-md px-3 py-2 border border-gray-300 rounded-md bg-gray-50 text-gray-500"
-              />
-              <p className="text-xs text-gray-500 mt-1">Email cannot be changed</p>
+              <label htmlFor="acct-store" className="label">Primary store</label>
+              <input id="acct-store" value={user.shopifyStoreName} disabled className="input" />
             </div>
+          )}
+        </div>
+      </section>
+
+      {/* Stores */}
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Connected stores</h2>
+            <p className="mt-0.5 text-xs text-slate-500">Manage the Shopify stores synced to this workspace.</p>
           </div>
+          <button onClick={openAddModal} className="btn-primary"><PlusIcon className="h-4 w-4" /> Add store</button>
         </div>
 
-        {/* Connected Stores Section */}
-        <div className="bg-white shadow rounded-lg mb-8">
-          <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-            <div>
-              <h2 className="text-xl font-bold text-gray-900">Connected Stores</h2>
-              <p className="text-gray-600">Manage your Shopify store connections</p>
+        {loading && stores.length === 0 ? (
+          <div className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-14 w-full" />)}</div>
+        ) : stores.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary-50 ring-1 ring-primary-100">
+              <BuildingStorefrontIcon className="h-6 w-6 text-primary-600" />
             </div>
-            <button
-              onClick={openAddModal}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm font-medium"
-            >
-              Add New Store
-            </button>
+            <h3 className="mt-4 text-sm font-semibold text-slate-900">No stores connected</h3>
+            <p className="mt-1 text-sm text-slate-500">Add your first Shopify store to begin syncing data.</p>
+            <button onClick={openAddModal} className="btn-primary mt-5"><PlusIcon className="h-4 w-4" /> Add store</button>
           </div>
-          
-          <div className="overflow-x-auto">
-            {stores.length === 0 ? (
-              <div className="px-6 py-8 text-center text-gray-500">
-                No stores connected. Click "Add New Store" to get started.
-              </div>
-            ) : (
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Store Name</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Last Sync</th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-                  </tr>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="min-w-full divide-y divide-slate-100">
+                <thead className="bg-slate-50/60">
+                  <tr><th className="th">Store</th><th className="th">Status</th><th className="th">Last sync</th><th className="th text-right">Actions</th></tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {stores.map((store) => (
-                    <tr key={store.id}>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900">{store.storeName}</div>
-                        <div className="text-sm text-gray-500">{store.shopifyDomain}</div>
+                <tbody className="divide-y divide-slate-100">
+                  {stores.map((s) => (
+                    <tr key={s.id} className="transition hover:bg-slate-50/70">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500"><BuildingStorefrontIcon className="h-5 w-5" /></span>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-900">{s.storeName}</p>
+                            <p className="truncate font-mono text-xs text-slate-500">{s.shopifyDomain}</p>
+                          </div>
+                        </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${store.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'}`}>
-                          {store.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {store.lastSyncAt ? new Date(store.lastSyncAt).toLocaleString() : 'Never'}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-3">
-                        <button onClick={() => openEditModal(store)} className="text-blue-600 hover:text-blue-900">
-                          Edit
-                        </button>
-                        <button onClick={() => handleDelete(store.id)} className="text-red-600 hover:text-red-900">
-                          Delete
-                        </button>
+                      <td className="px-5 py-3.5"><StatusBadge status={s.status} /></td>
+                      <td className="px-5 py-3.5 text-sm text-slate-600" title={s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString() : ''}>{lastSync(s.lastSyncAt)}</td>
+                      <td className="px-5 py-3.5">
+                        <div className="flex justify-end gap-1">
+                          <button onClick={() => openEditModal(s)} className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label={`Edit ${s.storeName}`}><PencilSquareIcon className="h-4 w-4" /></button>
+                          <button onClick={() => setDeleteTarget(s)} className="rounded-md p-2 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${s.storeName}`}><TrashIcon className="h-4 w-4" /></button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            )}
-          </div>
-        </div>
-
-        {/* Instructions */}
-        <div className="mt-6 bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-          <h3 className="text-sm font-medium text-yellow-800 mb-2">
-            How to get your Shopify Access Token:
-          </h3>
-          <ol className="text-sm text-yellow-700 list-decimal list-inside space-y-1">
-            <li>Go to your Shopify Partner Dashboard</li>
-            <li>Create a private app or use an existing one</li>
-            <li>Enable the necessary API permissions (read_products, read_customers, read_orders)</li>
-            <li>Copy the Admin API access token</li>
-            <li>Use it when adding or editing a store</li>
-          </ol>
-        </div>
-      </div>
-
-      {/* Store Modal Overlay */}
-      {isModalOpen && (
-        <div className="fixed z-10 inset-0 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
-          <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            
-            <div className="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" aria-hidden="true" onClick={closeModal}></div>
-
-            <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-
-            <div className="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg w-full">
-              <form onSubmit={handleSubmit}>
-                <div className="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
-                  <div className="mt-3 text-center sm:mt-0 sm:text-left w-full">
-                    <h3 className="text-lg leading-6 font-medium text-gray-900" id="modal-title">
-                      {editingStoreId ? 'Edit Store' : 'Add New Store'}
-                    </h3>
-                    <div className="mt-4 space-y-4">
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Store Name (ID)</label>
-                        <input
-                          type="text"
-                          name="storeName"
-                          required
-                          value={formData.storeName}
-                          onChange={handleChange}
-                          placeholder="your-store-name"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Shopify Domain</label>
-                        <input
-                          type="url"
-                          name="shopifyDomain"
-                          value={formData.shopifyDomain}
-                          onChange={handleChange}
-                          placeholder="https://your-store-name.myshopify.com"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Access Token {editingStoreId && '(Leave blank to keep existing)'}</label>
-                        <input
-                          type="password"
-                          name="accessToken"
-                          required={!editingStoreId}
-                          value={formData.accessToken}
-                          onChange={handleChange}
-                          placeholder="shpat_..."
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Status</label>
-                        <select
-                          name="status"
-                          value={formData.status}
-                          onChange={handleChange}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-                        >
-                          <option value="active">Active</option>
-                          <option value="inactive">Inactive</option>
-                        </select>
-                      </div>
+            </div>
+            {/* Mobile cards */}
+            <ul className="divide-y divide-slate-100 md:hidden">
+              {stores.map((s) => (
+                <li key={s.id} className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900">{s.storeName}</p>
+                      <p className="truncate font-mono text-xs text-slate-500">{s.shopifyDomain}</p>
+                    </div>
+                    <StatusBadge status={s.status} />
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    <span className="text-xs text-slate-500">Synced {lastSync(s.lastSyncAt).toLowerCase()}</span>
+                    <div className="flex gap-2">
+                      <button onClick={() => openEditModal(s)} className="btn-secondary px-2.5 py-1.5 text-xs">Edit</button>
+                      <button onClick={() => setDeleteTarget(s)} className="btn-secondary px-2.5 py-1.5 text-xs text-red-600">Delete</button>
                     </div>
                   </div>
-                </div>
-                <div className="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse">
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:ml-3 sm:w-auto sm:text-sm disabled:opacity-50"
-                  >
-                    {submitting ? 'Saving...' : 'Save'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      {/* Setup guide */}
+      <Disclosure as="section" defaultOpen className="card overflow-hidden">
+        {({ open }) => (
+          <>
+            <Disclosure.Button className="flex w-full items-center gap-3 px-5 py-4 text-left">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-amber-600 ring-1 ring-amber-100"><KeyIcon className="h-5 w-5" /></span>
+              <span className="flex-1">
+                <span className="block text-sm font-semibold text-slate-900">How to get your Shopify access token</span>
+                <span className="block text-xs text-slate-500">Five steps · about two minutes</span>
+              </span>
+              <ChevronRightIcon className={`h-4 w-4 text-slate-400 transition ${open ? 'rotate-90' : ''}`} />
+            </Disclosure.Button>
+            <Disclosure.Panel className="border-t border-slate-100 px-5 py-4">
+              <ol className="space-y-3">
+                {[
+                  'Open your Shopify admin and go to Settings → Apps and sales channels → Develop apps.',
+                  'Create a custom app (or open an existing one).',
+                  <>Under <em>Configuration</em>, enable the Admin API scopes <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">read_products</code>, <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">read_customers</code> and <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-xs">read_orders</code>.</>,
+                  'Install the app and copy the Admin API access token — Shopify shows it only once.',
+                  'Paste it into the Access Token field when adding or editing a store.',
+                ].map((step, i) => (
+                  <li key={i} className="flex gap-3 text-sm text-slate-600">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-700 ring-1 ring-primary-100">{i + 1}</span>
+                    <span className="pt-0.5">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </Disclosure.Panel>
+          </>
+        )}
+      </Disclosure>
+
+      {/* Add / Edit modal */}
+      <ModalShell open={isModalOpen} onClose={closeModal} title={editingStoreId ? 'Edit store' : 'Add a store'}
+        description={editingStoreId ? 'Update connection details for this store.' : 'Connect a Shopify store using an Admin API token.'}>
+        <form onSubmit={handleSubmit}>
+          <div className="space-y-4 px-6 py-5">
+            <div>
+              <label htmlFor="storeName" className="label">Store name (ID)</label>
+              <input id="storeName" type="text" name="storeName" required value={formData.storeName} onChange={handleChange} placeholder="your-store-name" className="input" />
+            </div>
+            <div>
+              <label htmlFor="shopifyDomain" className="label">Shopify domain</label>
+              <input id="shopifyDomain" type="url" name="shopifyDomain" value={formData.shopifyDomain} onChange={handleChange} placeholder="https://your-store-name.myshopify.com" className="input" />
+            </div>
+            <div>
+              <label htmlFor="accessToken" className="label">Access token</label>
+              <input id="accessToken" type="password" name="accessToken" autoComplete="off" required={!editingStoreId} value={formData.accessToken} onChange={handleChange} placeholder={editingStoreId ? '•••••••• (unchanged)' : 'shpat_…'} className="input font-mono" />
+              {editingStoreId && <p className="mt-1.5 text-xs text-slate-500">Leave blank to keep the existing token.</p>}
+            </div>
+            <div>
+              <label htmlFor="status" className="label">Status</label>
+              <select id="status" name="status" value={formData.status} onChange={handleChange} className="input">
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
             </div>
           </div>
-        </div>
-      )}
+          <div className="flex flex-col-reverse gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50 px-6 py-4 sm:flex-row sm:justify-end">
+            <button type="button" onClick={closeModal} className="btn-secondary">Cancel</button>
+            <button type="submit" disabled={submitting} className="btn-primary">{submitting ? 'Saving…' : editingStoreId ? 'Save changes' : 'Add store'}</button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Delete confirmation */}
+      <Transition.Root show={!!deleteTarget} as={Fragment}>
+        <Dialog as="div" className="relative z-50" onClose={() => !deleting && setDeleteTarget(null)}>
+          <Transition.Child as={Fragment} enter="duration-200" enterFrom="opacity-0" enterTo="opacity-100" leave="duration-150" leaveFrom="opacity-100" leaveTo="opacity-0">
+            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm" />
+          </Transition.Child>
+          <div className="fixed inset-0 flex items-center justify-center p-4">
+            <Dialog.Panel className="w-full max-w-md rounded-2xl bg-white p-6 shadow-pop">
+              <div className="flex gap-4">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 ring-1 ring-red-100"><ExclamationTriangleIcon className="h-5 w-5" /></span>
+                <div>
+                  <Dialog.Title className="text-base font-semibold text-slate-900">Delete {deleteTarget?.storeName}?</Dialog.Title>
+                  <Dialog.Description className="mt-1.5 text-sm text-slate-500">
+                    This removes the store connection from your workspace. This action cannot be undone.
+                  </Dialog.Description>
+                </div>
+              </div>
+              <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button onClick={() => setDeleteTarget(null)} disabled={deleting} className="btn-secondary">Cancel</button>
+                <button onClick={confirmDelete} disabled={deleting} className="btn-danger">{deleting ? 'Deleting…' : 'Delete store'}</button>
+              </div>
+            </Dialog.Panel>
+          </div>
+        </Dialog>
+      </Transition.Root>
     </div>
   );
 };

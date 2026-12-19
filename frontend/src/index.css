@@ -2,45 +2,43 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Custom styles */
-.recharts-tooltip-wrapper {
-  @apply bg-white border border-gray-200 rounded-lg shadow-lg;
+@layer base {
+  html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  body { @apply bg-stone-100 text-slate-900 font-sans; font-feature-settings: 'cv11', 'ss01'; }
+  :focus-visible { @apply outline-none ring-2 ring-primary-500 ring-offset-2 ring-offset-white; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
 }
 
-.recharts-tooltip-label {
-  @apply text-gray-700 font-medium;
+@layer components {
+  .card { @apply bg-white rounded-xl border border-slate-200/80 shadow-card; }
+  .input {
+    @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900
+      placeholder:text-slate-400 shadow-sm transition focus:border-primary-500 focus:outline-none
+      focus:ring-4 focus:ring-primary-500/15 disabled:bg-slate-50 disabled:text-slate-500;
+  }
+  .input-error { @apply border-red-400 focus:border-red-500 focus:ring-red-500/15; }
+  .label { @apply mb-1 block text-sm font-medium text-slate-700; }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium
+      transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+  }
+  .btn-primary { @apply btn bg-primary-600 text-white shadow-sm hover:bg-primary-700; }
+  .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50; }
+  .btn-danger { @apply btn bg-red-600 text-white shadow-sm hover:bg-red-700; }
+  .th { @apply px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500; }
+  .skeleton { @apply relative overflow-hidden rounded bg-slate-200/70; }
+  .skeleton::after {
+    content: ''; position: absolute; inset: 0; transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent);
+    animation: shimmer 1.4s infinite;
+  }
 }
 
-.recharts-tooltip-item {
-  @apply text-gray-600;
-}
+/* Toasts */
+.Toastify__toast { border-radius: 10px !important; font-size: 14px; box-shadow: 0 12px 32px -8px rgba(16,24,40,0.2) !important; }
 
-/* Loading animations */
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.animate-spin {
-  animation: spin 1s linear infinite;
-}
-
-/* Toast customizations */
-.Toastify__toast {
-  @apply rounded-lg;
-}
-
-.Toastify__toast--success {
-  @apply bg-green-500;
-}
-
-.Toastify__toast--error {
-  @apply bg-red-500;
-}
-
-.Toastify__toast--info {
-  @apply bg-blue-500;
-}
-
-.Toastify__toast--warning {
-  @apply bg-yellow-500;
-}
+/* Recharts */
+.recharts-cartesian-axis-tick-value { font-variant-numeric: tabular-nums; }
+.recharts-wrapper:focus, .recharts-surface:focus { outline: none; }

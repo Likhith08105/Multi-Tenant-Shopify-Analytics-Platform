@@ -3,45 +3,48 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-toastify';
 import LoadingSpinner from '../components/LoadingSpinner';
+import AuthLayout from '../components/AuthLayout';
+import PasswordField from '../components/PasswordField';
+
+const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const strength = (pw) => {
+  let s = 0;
+  if (pw.length >= 6) s++;
+  if (pw.length >= 10) s++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) s++;
+  if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) s++;
+  return s;
+};
+const strengthMeta = [['bg-slate-200', ''], ['bg-red-400', 'Weak'], ['bg-amber-400', 'Fair'], ['bg-emerald-400', 'Good'], ['bg-emerald-500', 'Strong']];
 
 const Register = () => {
   const navigate = useNavigate();
   const { register } = useAuth();
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-    confirmPassword: '',
-    shopifyStoreName: '',
-    shopifyAccessToken: ''
-  });
+  const [formData, setFormData] = useState({ email: '', password: '', confirmPassword: '', shopifyStoreName: '', shopifyAccessToken: '' });
+  const [touched, setTouched] = useState({});
   const [loading, setLoading] = useState(false);
 
-  const handleChange = (e) => {
-    setFormData(prev => ({
-      ...prev,
-      [e.target.name]: e.target.value
-    }));
+  const errors = {
+    email: !formData.email ? 'Email is required' : !emailRe.test(formData.email) ? 'Enter a valid email address' : '',
+    password: !formData.password ? 'Password is required' : formData.password.length < 6 ? 'Password must be at least 6 characters long' : '',
+    confirmPassword: !formData.confirmPassword ? 'Confirm your password' : formData.password !== formData.confirmPassword ? 'Passwords do not match' : '',
+    shopifyStoreName: !formData.shopifyStoreName ? 'Store name is required' : '',
   };
+  const show = (k) => touched[k] && errors[k];
+  const score = strength(formData.password);
+
+  const handleChange = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  const handleBlur = (e) => setTouched((t) => ({ ...t, [e.target.name]: true }));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    if (formData.password !== formData.confirmPassword) {
-      toast.error('Passwords do not match');
-      return;
-    }
-
-    if (formData.password.length < 6) {
-      toast.error('Password must be at least 6 characters long');
-      return;
-    }
-
+    setTouched({ email: true, password: true, confirmPassword: true, shopifyStoreName: true });
+    if (Object.values(errors).some(Boolean)) return;
     setLoading(true);
-
     try {
       const { confirmPassword, ...registerData } = formData;
       const result = await register(registerData);
-      
       if (result.success) {
         toast.success('Registration successful!');
         navigate('/dashboard');
@@ -56,132 +59,55 @@ const Register = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8">
+    <AuthLayout
+      title="Create your workspace"
+      subtitle="Connect a Shopify store and start analysing in minutes."
+      footer={<>Already have an account? <Link to="/login" className="font-medium text-primary-600 hover:text-primary-700">Sign in</Link></>}
+    >
+      <form className="space-y-3" onSubmit={handleSubmit} noValidate>
         <div>
-          <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900">
-            Create your account
-          </h2>
-          <p className="mt-2 text-center text-sm text-gray-600">
-            Start analyzing your Shopify store data
-          </p>
+          <label htmlFor="email" className="label">Email address</label>
+          <input id="email" name="email" type="email" autoComplete="email" required value={formData.email} onChange={handleChange} onBlur={handleBlur}
+            className={`input ${show('email') ? 'input-error' : ''}`} placeholder="you@company.com" aria-invalid={!!show('email')} />
+          {show('email') && <p className="mt-1.5 text-xs text-red-600">{errors.email}</p>}
         </div>
-        
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-          <div className="space-y-4">
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-                Email address
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                required
-                value={formData.email}
-                onChange={handleChange}
-                className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                placeholder="your@email.com"
-              />
-            </div>
 
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-                Password
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                required
-                value={formData.password}
-                onChange={handleChange}
-                className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                placeholder="Password (min. 6 characters)"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700">
-                Confirm Password
-              </label>
-              <input
-                id="confirmPassword"
-                name="confirmPassword"
-                type="password"
-                required
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                placeholder="Confirm your password"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="shopifyStoreName" className="block text-sm font-medium text-gray-700">
-                Shopify Store Name
-              </label>
-              <div className="mt-1 flex rounded-md shadow-sm">
-                <input
-                  id="shopifyStoreName"
-                  name="shopifyStoreName"
-                  type="text"
-                  required
-                  value={formData.shopifyStoreName}
-                  onChange={handleChange}
-                  className="flex-1 min-w-0 block w-full px-3 py-2 rounded-l-md border border-gray-300 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                  placeholder="your-store-name"
-                />
-                <span className="inline-flex items-center px-3 rounded-r-md border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm">
-                  .myshopify.com
-                </span>
+        <div>
+          <PasswordField id="password" name="password" label="Password" autoComplete="new-password" required value={formData.password}
+            onChange={handleChange} onBlur={handleBlur} placeholder="Min. 6 characters" error={show('password')} />
+          {formData.password && (
+            <div className="mt-2 flex items-center gap-2" aria-live="polite">
+              <div className="flex flex-1 gap-1">
+                {[1, 2, 3, 4].map((i) => (
+                  <span key={i} className={`h-1 flex-1 rounded-full ${i <= score ? strengthMeta[score][0] : 'bg-slate-200'}`} />
+                ))}
               </div>
+              <span className="w-10 text-right text-xs text-slate-500">{strengthMeta[score][1]}</span>
             </div>
+          )}
+        </div>
 
-            <div>
-              <label htmlFor="shopifyAccessToken" className="block text-sm font-medium text-gray-700">
-                Shopify Access Token (Optional)
-              </label>
-              <input
-                id="shopifyAccessToken"
-                name="shopifyAccessToken"
-                type="text"
-                value={formData.shopifyAccessToken}
-                onChange={handleChange}
-                className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                placeholder="shpat_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-              />
-              <p className="mt-1 text-xs text-gray-500">
-                You can add this later in your profile settings
-              </p>
-            </div>
-          </div>
+        <PasswordField id="confirmPassword" name="confirmPassword" label="Confirm password" autoComplete="new-password" required
+          value={formData.confirmPassword} onChange={handleChange} onBlur={handleBlur} placeholder="Re-enter password" error={show('confirmPassword')} />
 
-          <div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? (
-                <LoadingSpinner size="small" />
-              ) : (
-                'Create Account'
-              )}
-            </button>
+        <div>
+          <label htmlFor="shopifyStoreName" className="label">Shopify store name</label>
+          <div className="flex">
+            <input id="shopifyStoreName" name="shopifyStoreName" type="text" required value={formData.shopifyStoreName} onChange={handleChange} onBlur={handleBlur}
+              className={`input rounded-r-none ${show('shopifyStoreName') ? 'input-error' : ''}`} placeholder="your-store-name" aria-invalid={!!show('shopifyStoreName')} />
+            <span className="inline-flex items-center rounded-r-lg border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-500">.myshopify.com</span>
           </div>
+          {show('shopifyStoreName') && <p className="mt-1.5 text-xs text-red-600">{errors.shopifyStoreName}</p>}
+        </div>
 
-          <div className="text-center">
-            <span className="text-sm text-gray-600">
-              Already have an account?{' '}
-              <Link to="/login" className="font-medium text-blue-600 hover:text-blue-500">
-                Sign in
-              </Link>
-            </span>
-          </div>
-        </form>
-      </div>
-    </div>
+        <PasswordField id="shopifyAccessToken" name="shopifyAccessToken" label="Shopify access token (optional)" autoComplete="off"
+          value={formData.shopifyAccessToken} onChange={handleChange} placeholder="shpat_…" hint="You can add or change this later under Store Connections." />
+
+        <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
+          {loading ? <LoadingSpinner size="small" light /> : 'Create account'}
+        </button>
+      </form>
+    </AuthLayout>
   );
 };
 

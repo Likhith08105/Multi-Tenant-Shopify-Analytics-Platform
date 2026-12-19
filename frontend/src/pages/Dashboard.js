@@ -1,52 +1,114 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import {
+  UsersIcon, ShoppingBagIcon, BanknotesIcon, ChartBarIcon,
+  BuildingStorefrontIcon, ChevronDownIcon, PlusIcon,
+} from '@heroicons/react/24/outline';
 import { analyticsAPI, storeAPI } from '../services/api';
 import { toast } from 'react-toastify';
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  BarChart,
-  Bar
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar,
 } from 'recharts';
 import StatCard from '../components/StatCard';
 import SyncButton from '../components/SyncButton';
 import DateRangeSelector from '../components/DateRangeSelector';
-import LoadingSpinner from '../components/LoadingSpinner';
+import ChartTooltip from '../components/ChartTooltip';
+import Segmented from '../components/Segmented';
+import { useWorkspace } from '../components/AppShell';
 import { formatCurrency, formatNumber, getDateRanges } from '../utils/helpers';
 
+const PERIODS = [
+  { value: '7days', label: '7D' }, { value: '30days', label: '30D' },
+  { value: '90days', label: '90D' }, { value: '1year', label: '1Y' },
+];
+const GROUPS = [
+  { value: 'day', label: 'Day' }, { value: 'week', label: 'Week' }, { value: 'month', label: 'Month' },
+];
+
+const compactCurrency = (v) =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(v);
+
+const formatTick = (v, group = 'day') => {
+  if (!v) return '';
+  if (group === 'week') return `W${String(v).split('-')[1]}`;
+  if (group === 'month') {
+    const [y, m] = String(v).split('-');
+    return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+  }
+  const d = new Date(`${String(v).slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
+const axisProps = { tickLine: false, axisLine: false, tick: { fill: '#94a3b8', fontSize: 12 } };
+
+const EmptyChart = ({ label }) => (
+  <div className="flex h-[280px] flex-col items-center justify-center text-center">
+    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100">
+      <ChartBarIcon className="h-5 w-5 text-slate-400" />
+    </div>
+    <p className="mt-3 text-sm font-medium text-slate-700">No {label} in this period</p>
+    <p className="mt-1 text-xs text-slate-500">Try a wider range, or sync your store to pull in recent data.</p>
+  </div>
+);
+
+const ChartCard = ({ title, subtitle, controls, loading, empty, emptyLabel, children }) => (
+  <section className="card p-5">
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+        <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
+      </div>
+      {controls}
+    </div>
+    {loading ? <div className="skeleton h-[280px] w-full" /> : empty ? <EmptyChart label={emptyLabel} /> : children}
+  </section>
+);
+
+const Avatar = ({ first, last, email }) => {
+  const text = ((first || '')[0] || (email || '')[0] || '?') + ((last || '')[0] || '');
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold uppercase text-primary-700 ring-1 ring-primary-100">
+      {text}
+    </span>
+  );
+};
+
+const RankBadge = ({ rank }) => {
+  const tone = rank === 1 ? 'bg-amber-100 text-amber-700' : rank === 2 ? 'bg-slate-200 text-slate-700' : rank === 3 ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-500';
+  return <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${tone}`}>{rank}</span>;
+};
+
+const TableSkeleton = ({ rows = 5 }) => (
+  <div className="space-y-3 p-5">{Array.from({ length: rows }).map((_, i) => <div key={i} className="skeleton h-9 w-full" />)}</div>
+);
+
 const Dashboard = () => {
-  const { user, logout } = useAuth();
   const [dashboardData, setDashboardData] = useState(null);
   const [ordersData, setOrdersData] = useState([]);
   const [topCustomers, setTopCustomers] = useState([]);
+  const [topProducts, setTopProducts] = useState([]);
   const [revenueData, setRevenueData] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [revenueLoading, setRevenueLoading] = useState(false);
   const [selectedDateRange, setSelectedDateRange] = useState(getDateRanges().last30Days);
+  const [period, setPeriod] = useState('30days');
+  const [groupBy, setGroupBy] = useState('day');
 
+  const { setActiveStore } = useWorkspace();
   const [stores, setStores] = useState([]);
-  const [selectedStoreId, setSelectedStoreId] = useState(''); // Use empty string for "All Stores"
+  const [selectedStoreId, setSelectedStoreId] = useState('');
   const [storesLoaded, setStoresLoaded] = useState(false);
 
-  // Fetch stores on mount
   useEffect(() => {
     const fetchStores = async () => {
       try {
         const response = await storeAPI.getStores();
-        const fetchedStores = response.data.stores || [];
-        setStores(fetchedStores);
-        if (fetchedStores.length === 1) {
-          setSelectedStoreId(fetchedStores[0].id);
-        }
+        const fetched = response.data.stores || [];
+        setStores(fetched);
+        if (fetched.length === 1) setSelectedStoreId(fetched[0].id);
       } catch (error) {
         console.error('Failed to fetch stores:', error);
-        toast.error('Failed to load stores');
+        toast.error(error.response?.status === 429 ? 'Too many requests. Please wait a moment and refresh.' : 'Failed to load stores', { toastId: 'stores-load-error' });
       } finally {
         setStoresLoaded(true);
       }
@@ -56,274 +118,264 @@ const Dashboard = () => {
 
   const fetchDashboardData = useCallback(async () => {
     if (!storesLoaded) return;
-    
-    // If no stores exist, don't try to fetch analytics
-    if (stores.length === 0) {
-      setLoading(false);
-      return;
-    }
-
+    if (stores.length === 0) { setLoading(false); return; }
     setLoading(true);
     try {
       const baseParams = {
         startDate: selectedDateRange.start.toISOString(),
-        endDate: selectedDateRange.end.toISOString()
+        endDate: selectedDateRange.end.toISOString(),
+        ...(selectedStoreId && { storeId: selectedStoreId }),
       };
-
-      if (selectedStoreId) {
-        baseParams.storeId = selectedStoreId;
-      }
-
-      const [dashboard, orders, customers, revenue] = await Promise.all([
+      const [dashboard, orders, customers, products] = await Promise.all([
         analyticsAPI.getDashboard(baseParams),
-        analyticsAPI.getOrdersByDate(baseParams),
+        analyticsAPI.getOrdersByDate({ ...baseParams, groupBy }),
         analyticsAPI.getTopCustomers({ limit: 5, ...(selectedStoreId && { storeId: selectedStoreId }) }),
-        analyticsAPI.getRevenue({ period: '30days', ...(selectedStoreId && { storeId: selectedStoreId }) })
+        analyticsAPI.getProducts({ limit: 5, ...(selectedStoreId && { storeId: selectedStoreId }) }).catch(() => ({ data: { data: [] } })),
       ]);
-
       setDashboardData(dashboard.data.data);
       setOrdersData(orders.data.data);
       setTopCustomers(customers.data.data);
-      setRevenueData(revenue.data.data.analytics);
+      setTopProducts(products.data.data);
     } catch (error) {
       console.error('Failed to fetch dashboard data:', error);
       toast.error('Failed to load dashboard data');
     } finally {
       setLoading(false);
     }
-  }, [selectedDateRange, selectedStoreId, storesLoaded, stores.length]);
+  }, [selectedDateRange, selectedStoreId, storesLoaded, stores.length, groupBy]);
+
+  const fetchRevenue = useCallback(async () => {
+    if (!storesLoaded || stores.length === 0) return;
+    setRevenueLoading(true);
+    try {
+      const res = await analyticsAPI.getRevenue({ period, ...(selectedStoreId && { storeId: selectedStoreId }) });
+      setRevenueData(res.data.data.analytics);
+    } catch (error) {
+      console.error('Failed to fetch revenue:', error);
+      toast.error('Failed to load revenue trend');
+    } finally {
+      setRevenueLoading(false);
+    }
+  }, [period, selectedStoreId, storesLoaded, stores.length]);
+
+  useEffect(() => { fetchDashboardData(); }, [fetchDashboardData]);
+  useEffect(() => { fetchRevenue(); }, [fetchRevenue]);
+
+  const handleSyncComplete = async () => {
+    fetchDashboardData();
+    fetchRevenue();
+    try {
+      const response = await storeAPI.getStores();
+      setStores(response.data.stores || []);
+    } catch (e) { /* non-fatal */ }
+  };
+
+  const selectedStore = stores.find((s) => s.id === selectedStoreId);
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+    setActiveStore(selectedStore ? { name: selectedStore.storeName, status: selectedStore.status } : null);
+  }, [selectedStore, setActiveStore]);
+  const kpiLoading = loading && !dashboardData;
+  const rangeLabel = selectedDateRange.label.toLowerCase();
 
-  const handleSyncComplete = () => {
-    fetchDashboardData();
-  };
-
-  const handleDateRangeChange = (range) => {
-    setSelectedDateRange(range);
-  };
-
-  const handleStoreChange = (e) => {
-    setSelectedStoreId(e.target.value);
-  };
-
-  if (!storesLoaded || (loading && !dashboardData)) {
+  if (!storesLoaded) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <LoadingSpinner size="large" />
+      <div className="space-y-6">
+        <div className="skeleton h-28 w-full" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-32" />)}</div>
+        <div className="skeleton h-72 w-full" />
+      </div>
+    );
+  }
+
+  if (stores.length === 0) {
+    return (
+      <div className="card mx-auto mt-10 max-w-lg px-6 py-14 text-center animate-fade-up">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary-50 ring-1 ring-primary-100">
+          <BuildingStorefrontIcon className="h-6 w-6 text-primary-600" />
+        </div>
+        <h3 className="mt-4 text-base font-semibold text-slate-900">No stores connected</h3>
+        <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">Connect a Shopify store to start syncing orders, customers and products.</p>
+        <Link to="/profile" className="btn-primary mt-6"><PlusIcon className="h-4 w-4" /> Connect a store</Link>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white shadow">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center py-6">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900">
-                Analytics Dashboard
-              </h1>
-              <p className="text-sm text-gray-600 mt-1">
-                Welcome back, {user?.email}
-              </p>
-            </div>
-            <div className="flex items-center space-x-4">
-              {stores.length > 0 && (
-                <select
-                  value={selectedStoreId}
-                  onChange={handleStoreChange}
-                  className="block w-48 pl-3 pr-10 py-2 text-base border-gray-300 focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md"
-                >
-                  {stores.length > 1 && <option value="">All Stores</option>}
-                  {stores.map(store => (
-                    <option key={store.id} value={store.id}>
-                      {store.storeName}
-                    </option>
-                  ))}
-                </select>
-              )}
-              
-              <DateRangeSelector
-                onDateRangeChange={handleDateRangeChange}
-                selectedRange={selectedDateRange}
-              />
-              <SyncButton storeId={selectedStoreId || null} onSyncComplete={handleSyncComplete} />
-              <Link
-                to="/profile"
-                className="text-gray-500 hover:text-gray-700"
-                title="Profile Settings"
-              >
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg>
-              </Link>
-              <button
-                onClick={logout}
-                className="text-gray-500 hover:text-gray-700"
-                title="Logout"
-              >
-                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                </svg>
-              </button>
-            </div>
-          </div>
+    <div className="space-y-6 pb-4">
+      {/* Page heading */}
+      <div>
+        <h2 className="font-display text-3xl tracking-tight text-slate-900">
+          {selectedStore ? selectedStore.storeName : 'All stores'}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {selectedDateRange.label} · {stores.filter((s) => s.status === 'active').length} of {stores.length} {stores.length === 1 ? 'store' : 'stores'} active
+        </p>
+      </div>
+
+      {/* Control bar */}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative">
+          <BuildingStorefrontIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <select
+            aria-label="Store"
+            value={selectedStoreId}
+            onChange={(e) => setSelectedStoreId(e.target.value)}
+            className="input h-10 appearance-none py-0 pl-9 pr-9 font-medium"
+          >
+            {stores.length > 1 && <option value="">All stores</option>}
+            {stores.map((s) => (
+              <option key={s.id} value={s.id}>{s.storeName}{s.status !== 'active' ? ' (inactive)' : ''}</option>
+            ))}
+          </select>
+          <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
         </div>
-      </header>
+        <DateRangeSelector onDateRangeChange={(r) => setSelectedDateRange(r)} selectedRange={selectedDateRange} />
+        <div className="ml-auto">
+          <SyncButton storeId={selectedStoreId || null} lastSyncAt={selectedStore?.lastSyncAt} onSyncComplete={handleSyncComplete} />
+        </div>
+      </div>
 
-      <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
-        {stores.length === 0 ? (
-          <div className="bg-white rounded-lg shadow px-6 py-12 text-center">
-            <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-            <h3 className="mt-2 text-sm font-medium text-gray-900">No stores connected</h3>
-            <p className="mt-1 text-sm text-gray-500">Get started by connecting a Shopify store in your profile.</p>
-            <div className="mt-6">
-              <Link
-                to="/profile"
-                className="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-              >
-                Go to Profile Settings
-              </Link>
-            </div>
+      {/* KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard title="Total customers" tone="indigo" loading={kpiLoading} icon={<UsersIcon />}
+          value={formatNumber(dashboardData?.totalCustomers || 0)} />
+        <StatCard title="Total orders" tone="emerald" loading={kpiLoading} icon={<ShoppingBagIcon />}
+          value={formatNumber(dashboardData?.totalOrders || 0)}
+          subValue={formatNumber(dashboardData?.ordersInRange || 0)} subLabel={`in ${rangeLabel}`} />
+        <StatCard title="Total revenue" tone="amber" loading={kpiLoading} icon={<BanknotesIcon />}
+          value={formatCurrency(dashboardData?.totalRevenue || 0)}
+          subValue={formatCurrency(dashboardData?.revenueInRange || 0)} subLabel={`in ${rangeLabel}`} />
+        <StatCard title="Average order value" tone="sky" loading={kpiLoading} icon={<ChartBarIcon />}
+          value={formatCurrency(dashboardData?.averageOrderValue || 0)} />
+      </div>
+
+      {/* Charts */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <ChartCard
+          title="Revenue trend" subtitle="Daily revenue" loading={revenueLoading && revenueData.length === 0}
+          empty={revenueData.length === 0} emptyLabel="revenue"
+          controls={<Segmented label="Revenue period" options={PERIODS} value={period} onChange={setPeriod} />}
+        >
+          <div className={revenueLoading ? 'opacity-50 transition-opacity' : 'transition-opacity'}>
+            <ResponsiveContainer width="100%" height={280}>
+              <AreaChart data={revenueData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="revFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0b7d54" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="#0b7d54" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 3" />
+                <XAxis dataKey="date" {...axisProps} tickFormatter={(v) => formatTick(v)} minTickGap={24} />
+                <YAxis {...axisProps} width={56} tickFormatter={compactCurrency} />
+                <Tooltip cursor={{ stroke: '#cbd5e1' }} content={<ChartTooltip labelFormatter={(l) => formatTick(l)} formatters={{ revenue: formatCurrency }} />} />
+                <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#0b7d54" strokeWidth={2} fill="url(#revFill)" activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} />
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
-        ) : (
-          <>
-            {/* Stats Overview */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-              <StatCard
-                title="Total Customers"
-                value={formatNumber(dashboardData?.totalCustomers || 0)}
-                icon={
-                  <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" />
-                  </svg>
-                }
-              />
-              <StatCard
-                title="Total Orders"
-                value={formatNumber(dashboardData?.totalOrders || 0)}
-                icon={
-                  <svg className="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-                  </svg>
-                }
-              />
-              <StatCard
-                title="Total Revenue"
-                value={formatCurrency(dashboardData?.totalRevenue || 0)}
-                icon={
-                  <svg className="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
-                  </svg>
-                }
-              />
-              <StatCard
-                title="Average Order Value"
-                value={formatCurrency(dashboardData?.averageOrderValue || 0)}
-                icon={
-                  <svg className="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                  </svg>
-                }
-              />
-            </div>
+        </ChartCard>
 
-            {/* Charts Section */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-              {/* Revenue Trend */}
-              <div className="bg-white p-6 rounded-lg shadow">
-                <h3 className="text-lg font-medium text-gray-900 mb-4">Revenue Trend</h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={revenueData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" />
-                    <YAxis />
-                    <Tooltip formatter={(value) => [formatCurrency(value), 'Revenue']} />
-                    <Legend />
-                    <Line 
-                      type="monotone" 
-                      dataKey="revenue" 
-                      stroke="#3B82F6" 
-                      strokeWidth={2}
-                      name="Revenue"
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+        <ChartCard
+          title="Orders by date" subtitle={`Orders in ${rangeLabel}`} loading={loading && ordersData.length === 0}
+          empty={ordersData.length === 0} emptyLabel="orders"
+          controls={<Segmented label="Group orders by" options={GROUPS} value={groupBy} onChange={setGroupBy} />}
+        >
+          <div className={loading ? 'opacity-50 transition-opacity' : 'transition-opacity'}>
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={ordersData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="ordFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0b7d54" />
+                    <stop offset="100%" stopColor="#7bcfa9" />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid vertical={false} stroke="#e2e8f0" strokeDasharray="3 3" />
+                <XAxis dataKey="date" {...axisProps} tickFormatter={(v) => formatTick(v, groupBy)} minTickGap={24} />
+                <YAxis {...axisProps} width={36} allowDecimals={false} />
+                <Tooltip cursor={{ fill: 'rgba(11,125,84,0.06)' }} content={<ChartTooltip labelFormatter={(l) => formatTick(l, groupBy)} formatters={{ orderCount: formatNumber }} />} />
+                <Bar dataKey="orderCount" name="Orders" fill="url(#ordFill)" radius={[4, 4, 0, 0]} maxBarSize={32} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ChartCard>
+      </div>
 
-              {/* Orders by Date */}
-              <div className="bg-white p-6 rounded-lg shadow">
-                <h3 className="text-lg font-medium text-gray-900 mb-4">Orders by Date</h3>
-                <ResponsiveContainer width="100%" height={300}>
-                  <BarChart data={ordersData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" />
-                    <YAxis />
-                    <Tooltip />
-                    <Legend />
-                    <Bar dataKey="orderCount" fill="#10B981" name="Orders" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Top Customers */}
-            <div className="bg-white rounded-lg shadow">
-              <div className="px-6 py-4 border-b border-gray-200">
-                <h3 className="text-lg font-medium text-gray-900">Top Customers by Spend</h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Customer
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Email
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Total Spent
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Orders
-                      </th>
+      {/* Tables */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">Top customers</h3>
+            <p className="mt-0.5 text-xs text-slate-500">Ranked by lifetime spend</p>
+          </div>
+          {loading && topCustomers.length === 0 ? <TableSkeleton /> : topCustomers.length === 0 ? (
+            <p className="px-5 py-10 text-center text-sm text-slate-500">No customers yet — sync a store to import them.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-100">
+                <thead className="bg-slate-50/60">
+                  <tr><th className="th w-12">#</th><th className="th">Customer</th><th className="th text-right">Orders</th><th className="th text-right">Spent</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {topCustomers.map((c, i) => (
+                    <tr key={c.id} className="transition hover:bg-slate-50/70">
+                      <td className="px-5 py-3"><RankBadge rank={i + 1} /></td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <Avatar first={c.firstName} last={c.lastName} email={c.email} />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-slate-900">{[c.firstName, c.lastName].filter(Boolean).join(' ') || 'Unnamed customer'}</p>
+                            <p className="truncate text-xs text-slate-500">{c.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-5 py-3 text-right text-sm text-slate-600 tabular-nums">{formatNumber(c.ordersCount || 0)}</td>
+                      <td className="px-5 py-3 text-right text-sm font-semibold text-slate-900 tabular-nums">{formatCurrency(c.totalSpent || 0)}</td>
                     </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-gray-200">
-                    {topCustomers.map((customer, index) => (
-                      <tr key={customer.id}>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
-                            {customer.firstName} {customer.lastName}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-gray-500">{customer.email}</div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
-                            {formatCurrency(customer.totalSpent)}
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm text-gray-500">{customer.ordersCount}</div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </>
-        )}
-      </main>
+          )}
+        </section>
+
+        <section className="card overflow-hidden">
+          <div className="border-b border-slate-100 px-5 py-4">
+            <h3 className="text-sm font-semibold text-slate-900">Top products</h3>
+            <p className="mt-0.5 text-xs text-slate-500">Ranked by units sold</p>
+          </div>
+          {loading && topProducts.length === 0 ? <TableSkeleton /> : topProducts.length === 0 ? (
+            <p className="px-5 py-10 text-center text-sm text-slate-500">No product sales yet — sync a store to import them.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-100">
+                <thead className="bg-slate-50/60">
+                  <tr><th className="th w-12">#</th><th className="th">Product</th><th className="th text-right">Units</th><th className="th text-right">Revenue</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {topProducts.map((p, i) => {
+                    const max = topProducts[0]?.totalQuantity || 1;
+                    return (
+                      <tr key={`${p.product?.title}-${i}`} className="transition hover:bg-slate-50/70">
+                        <td className="px-5 py-3"><RankBadge rank={i + 1} /></td>
+                        <td className="px-5 py-3">
+                          <p className="truncate text-sm font-medium text-slate-900">{p.product?.title || 'Unknown product'}</p>
+                          <p className="truncate text-xs text-slate-500">{[p.product?.vendor, p.product?.productType].filter(Boolean).join(' · ') || '—'}</p>
+                          <div className="mt-1.5 h-1 w-full max-w-[160px] rounded-full bg-slate-100">
+                            <div className="h-1 rounded-full bg-primary-500" style={{ width: `${Math.max(4, (p.totalQuantity / max) * 100)}%` }} />
+                          </div>
+                        </td>
+                        <td className="px-5 py-3 text-right text-sm text-slate-600 tabular-nums">{formatNumber(p.totalQuantity)}</td>
+                        <td className="px-5 py-3 text-right text-sm font-semibold text-slate-900 tabular-nums">{formatCurrency(p.totalRevenue)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 };

@@ -9,6 +9,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Profile from './pages/Profile';
 import LoadingSpinner from './components/LoadingSpinner';
+import AppShell from './components/AppShell';
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
@@ -62,23 +63,18 @@ function App() {
                 </PublicRoute>
               } 
             />
-            <Route 
-              path="/dashboard" 
+            <Route
               element={
                 <ProtectedRoute>
-                  <Dashboard />
+                  <AppShell />
                 </ProtectedRoute>
-              } 
-            />
-            <Route 
-              path="/profile" 
-              element={
-                <ProtectedRoute>
-                  <Profile />
-                </ProtectedRoute>
-              } 
-            />
+              }
+            >
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/profile" element={<Profile />} />
+            </Route>
             <Route path="/" element={<Navigate to="/dashboard" />} />
+            <Route path="*" element={<Navigate to="/dashboard" />} />
           </Routes>
           
           <ToastContainer
@@ -92,6 +88,7 @@ function App() {
             draggable
             pauseOnHover
             theme="light"
+            limit={3}
           />
         </div>
       </Router>
